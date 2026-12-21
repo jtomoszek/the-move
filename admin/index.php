@@ -296,7 +296,7 @@ $csrf = csrf_token();
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="admin.css?v=<?= substr(md5_file(__DIR__ . '/admin.css') ?: '', 0, 8) ?>">
 <link rel="icon" type="image/svg+xml" href="../assets/img/favicon.svg">
-<link rel="manifest" href="manifest.json">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#111111">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -371,6 +371,7 @@ $csrf = csrf_token();
       <a class="btn btn--mini" href="index.php">Termíny</a>
       <a class="btn btn--ghost btn--mini" href="klienti.php">Klienti</a>
       <a class="btn btn--ghost btn--mini" href="novinky.php">Novinky</a>
+      <a class="btn btn--ghost btn--mini" href="uzivatele.php">Uživatelé</a>
       <a class="btn btn--ghost btn--mini" href="../index.html#terminy">Zobrazit web</a>
       <a class="btn btn--ghost btn--mini" href="?heslo=1">Změna hesla</a>
       <form method="post" style="display:inline">

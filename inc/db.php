@@ -102,6 +102,8 @@ function db(): PDO
             pouzito    TEXT    NOT NULL DEFAULT (datetime('now')),
             vytvoreno  TEXT    NOT NULL DEFAULT (datetime('now'))
         )");
+        // Předchozí ověřovač — viz over_trvale_prihlaseni().
+        doplnit_sloupec($pdo, 'prihlaseni', 'predchozi', "TEXT NOT NULL DEFAULT ''");
         $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS prihlaseni_selektor
                     ON prihlaseni (selektor)');
 

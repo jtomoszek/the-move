@@ -13,6 +13,10 @@ require_once __DIR__ . '/../inc/rezervace.php';
 require_once __DIR__ . '/../inc/klienti.php';
 require_once __DIR__ . '/../inc/prihlaseni.php';
 
+// Stránky zpracovávají formuláře až po načtení této hlavičky. Výstup proto
+// zadržíme, jinak by přesměrování po uložení už neprošlo.
+ob_start();
+
 spust_session();
 
 $pdo = db();
@@ -61,7 +65,7 @@ $nadpisStranky = $nadpisStranky ?? 'Administrace';
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="admin.css?v=<?= substr(md5_file(__DIR__ . '/admin.css') ?: '', 0, 8) ?>">
 <link rel="icon" type="image/svg+xml" href="../assets/img/favicon.svg">
-<link rel="manifest" href="manifest.json">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#111111">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">

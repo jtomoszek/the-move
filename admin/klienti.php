@@ -44,12 +44,13 @@ if (isset($_GET['ok'])) {
 
 // Export do CSV pro hromadné rozesílání jinde.
 if (isset($_GET['export'])) {
+    ob_end_clean();   // zahodit hlavičku stránky, do souboru nepatří
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="klienti-the-move-' . date('Y-m-d') . '.csv"');
     $vystup = fopen('php://output', 'w');
     fprintf($vystup, chr(0xEF) . chr(0xBB) . chr(0xBF));   // BOM kvůli Excelu
     fputcsv($vystup, ['Jméno', 'E-mail', 'Telefon', 'Absolvoval', 'Přihlášen',
-                      'První návštěva', 'Poslední návštěva', 'Novinky', 'Poznámka'], ';');
+                      'První návštěva', 'Poslední návštěva', 'Novinky', 'Poznámka'], ';', '"', '\\');
     foreach (klienti_prehled($pdo, '', 'jmeno') as $k) {
         fputcsv($vystup, [
             $k['jmeno'], $k['email'], $k['telefon'],
@@ -58,7 +59,7 @@ if (isset($_GET['export'])) {
             $k['posledni_navsteva'] ? ceske_datum($k['posledni_navsteva']) : '',
             (int) $k['novinky'] === 1 ? 'ano' : 'ne',
             $k['poznamka'],
-        ], ';');
+        ], ';', '"', '\\');
     }
     fclose($vystup);
     exit;

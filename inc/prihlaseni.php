@@ -135,7 +135,7 @@ function posli_cookie(string $hodnota, int $expirace): void
 
 /**
  * Zkusí přihlásit podle dlouhodobé cookie. Vrací true, když se to povedlo.
- * Ověřovač se vymění za nový — ukradená starší cookie tak přestane platit.
+ * Ověřovač se vymění za nový, uznává se už jen on a ten bezprostředně předchozí.
  */
 function over_trvale_prihlaseni(PDO $pdo): bool
 {
@@ -153,11 +153,13 @@ function over_trvale_prihlaseni(PDO $pdo): bool
         return false;
     }
 
-    if (!hash_equals((string) $zaznam['overovac'], hash('sha256', $overovac))) {
-        // Nesedící ověřovač bere jako pokus o zneužití — řadu zneplatníme.
-        $d = $pdo->prepare('DELETE FROM prihlaseni WHERE uzivatel_id = :u');
-        $d->execute([':u' => $zaznam['uzivatel_id']]);
-        posli_cookie('', time() - 3600);
+    // Platí i předchozí ověřovač: na mobilu se nová cookie může cestou ztratit
+    // nebo dorazí dva požadavky najednou a člověk by se odhlásil bez zavinění.
+    $otisk = hash('sha256', $overovac);
+    if (!hash_equals((string) $zaznam['overovac'], $otisk)
+        && !hash_equals((string) $zaznam['predchozi'], $otisk)) {
+        // Starší cookie bereme jako pokus o zneužití, zařízení odhlásíme.
+        zapomen_prihlaseni($pdo);
         return false;
     }
 
@@ -167,14 +169,23 @@ function over_trvale_prihlaseni(PDO $pdo): bool
         return false;
     }
 
+    // Přišel předchozí ověřovač: pustíme dovnitř, ale nový nevydáváme. Při dvou
+    // souběžných požadavcích by jinak prohlížeči mohl zůstat ten neplatný.
+    if (!hash_equals((string) $zaznam['overovac'], $otisk)) {
+        prihlas_uzivatele($pdo, $uzivatel);
+        return true;
+    }
+
     // Rotace ověřovače + prodloužení platnosti.
     $novy = bin2hex(random_bytes(32));
     $platnost = gmdate('Y-m-d H:i:s', time() + PRIHLASENI_DNU * 86400);
     $u = $pdo->prepare(
-        "UPDATE prihlaseni SET overovac = :o, platnost = :p, pouzito = datetime('now')
+        "UPDATE prihlaseni SET overovac = :o, predchozi = :pr, platnost = :p,
+                pouzito = datetime('now')
          WHERE id = :id"
     );
-    $u->execute([':o' => hash('sha256', $novy), ':p' => $platnost, ':id' => $zaznam['id']]);
+    $u->execute([':o' => hash('sha256', $novy), ':pr' => $otisk,
+                 ':p' => $platnost, ':id' => $zaznam['id']]);
     posli_cookie($selektor . ':' . $novy, time() + PRIHLASENI_DNU * 86400);
 
     prihlas_uzivatele($pdo, $uzivatel);

@@ -93,7 +93,9 @@
           }
         });
       },
-      { threshold: 0.15, rootMargin: "0px 0px -5% 0px" }
+      // Bez podílu výšky (threshold): seznam termínů bývá mnohem vyšší než
+      // obrazovka, 15 % by z něj nikdy vidět nebylo a zůstal by průhledný.
+      { threshold: 0, rootMargin: "0px 0px -10% 0px" }
     );
     revealables.forEach(function (el) { io.observe(el); });
   } else {

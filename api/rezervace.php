@@ -42,6 +42,9 @@ if ($terminId <= 0 || $jmeno === '' || mb_strlen($jmeno) > 100) {
 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 200) {
     odpoved(false, 'Vyplňte prosím platný e-mail.', 422);
 }
+if (strlen(preg_replace('~\D~', '', $telefon) ?? '') < 9) {
+    odpoved(false, 'Vyplňte prosím telefon, ať vás můžeme zastihnout, kdyby se lekce měnila.', 422);
+}
 if (mb_strlen($telefon) > 30) {
     odpoved(false, 'Telefon je příliš dlouhý.', 422);
 }

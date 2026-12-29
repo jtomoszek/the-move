@@ -101,4 +101,4 @@ details[open] summary::before { content:"− "; }
 .zruseni-panel { margin:.25rem 0 1rem; padding:1.25rem; background:var(--soft); border-left:3px solid #d0342c; }
 .zruseni-panel .prepinac { text-transform:none; letter-spacing:0; font-size:.875rem; }
 .zruseni-rozsah { display:flex; gap:1.5rem; flex-wrap:wrap; margin-bottom:.75rem; }
-
+.zruseni-volby { display:flex; gap:.5rem 1.5rem; flex-wrap:wrap; margin-top:.5rem; }

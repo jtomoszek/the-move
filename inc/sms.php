@@ -195,5 +195,5 @@ function sms_text_zruseni(array $terminy, string $duvod = ''): string
             . ' ' . $kdy . ' (' . $terminy[0]['misto'] . ') se rusi.'
         : 'Rusime terminy ' . $kdy . '.';
 
-    return trim('The Move: ' . $co . ' ' . trim($duvod) . ' Omlouvame se. Podrobnosti v e-mailu.');
+    return trim('The Move: ' . $co . ' ' . trim($duvod) . ' Omlouvame se. Info: themove.cz');
 }

@@ -201,9 +201,14 @@ if ($prihlasen && in_array($akce, ['pridat', 'upravit', 'smazat', 'smazat_serii'
                 $ids = $s->fetchAll(PDO::FETCH_COLUMN);
             }
         }
-        $smsText = !empty($_POST['poslat_sms']) ? trim((string) ($_POST['sms_text'] ?? '')) : '';
+        // Jak upozornit přihlášené: email / sms / oba / nic. Bez panelu
+        // (termín bez přihlášených) se nic neposílá.
+        $upozornit = (string) ($_POST['upozornit'] ?? 'nic');
+        $posilatEmail = in_array($upozornit, ['email', 'oba'], true);
+        $smsText = in_array($upozornit, ['sms', 'oba'], true) && sms_zapnuto($pdo)
+            ? trim((string) ($_POST['sms_text'] ?? '')) : '';
         [$smazano, $emailu, $chyb, $sms, $smsChyba] = zrus_terminy($pdo, $ids, trim((string) ($_POST['duvod'] ?? '')),
-                                                 !empty($_POST['oznamit']), $smsText);
+                                                 $posilatEmail, $smsText);
         presmeruj('?ok=' . ($smazano > 1 ? 'smazana_serie' : 'smazano') . '&terminu=' . $smazano
                   . '&emailu=' . $emailu . ($chyb > 0 ? '&chyb=' . $chyb : '')
                   . ($smsText !== '' ? '&sms=' . $sms . ($smsChyba !== '' ? '&smschyba=' . rawurlencode($smsChyba) : '') : ''));
@@ -669,20 +674,30 @@ $csrf = csrf_token();
           <label class="prepinac"><input type="radio" name="rozsah" value="serie"> Tento a ještě <?= $vSerii - 1 ?> ze série</label>
         </div>
       <?php endif; ?>
-      <label class="prepinac">
-        <input type="checkbox" name="oznamit" value="1" checked>
-        Poslat přihlášeným e-mail o zrušení
-        <span class="text-grey zruseni-kolik" data-jeden="<?= $obsazeno ?>" data-serie="<?= $lidiVSerii ?>">(<?= $obsazeno ?>)</span>
-      </label>
-      <label style="margin-top:1rem">Důvod nebo vzkaz do e-mailu (nepovinné)</label>
-      <textarea name="duvod" rows="3" maxlength="1000" placeholder="Například: Lekce se ze zdravotních důvodů ruší. Náhradní termín vypíšeme co nejdřív."></textarea>
+      <div class="zruseni-zpusob"
+           data-email-jeden="<?= $obsazeno ?>" data-email-serie="<?= $lidiVSerii ?>"
+           data-sms-jeden="<?= $smsZap ? $telJeden : 0 ?>" data-sms-serie="<?= $smsZap ? $telVSerii : 0 ?>">
+        <label>Upozornit přihlášené</label>
+        <div class="zruseni-volby">
+          <label class="prepinac"><input type="radio" name="upozornit" value="email" checked> E-mail</label>
+          <?php if ($smsZap): ?>
+            <label class="prepinac"><input type="radio" name="upozornit" value="sms"> SMS</label>
+            <label class="prepinac"><input type="radio" name="upozornit" value="oba"> E-mail + SMS</label>
+          <?php endif; ?>
+          <label class="prepinac"><input type="radio" name="upozornit" value="nic"> Neupozorňovat</label>
+        </div>
+        <p class="text-grey zruseni-kolik" style="font-size:.75rem;margin-top:.4rem"></p>
+        <?php if (!$smsZap): ?>
+          <p class="text-grey" style="font-size:.75rem">SMS lze zapnout v záložce <a href="sms.php">SMS</a>.</p>
+        <?php endif; ?>
+      </div>
+      <div class="pole-email">
+        <label style="margin-top:1rem">Důvod nebo vzkaz do e-mailu (nepovinné)</label>
+        <textarea name="duvod" rows="3" maxlength="1000" placeholder="Například: Lekce se ze zdravotních důvodů ruší. Náhradní termín vypíšeme co nejdřív."></textarea>
+      </div>
       <?php if ($smsZap): ?>
-        <label class="prepinac" style="margin-top:1rem">
-          <input type="checkbox" name="poslat_sms" value="1">
-          Poslat i SMS
-          <span class="text-grey sms-kolik" data-jeden="<?= $telJeden ?>" data-serie="<?= $telVSerii ?>">(<?= $telJeden ?> s telefonem)</span>
-        </label>
-        <div class="sms-pole" hidden>
+        <div class="pole-sms" hidden>
+          <label style="margin-top:1rem">Text SMS</label>
           <textarea name="sms_text" rows="3" maxlength="<?= SMS_MAX_ZNAKU ?>"
                     data-jeden="<?= e(sms_bez_diakritiky(sms_text_zruseni([$t]))) ?>"
                     data-serie="<?= e(sms_bez_diakritiky(sms_text_zruseni($terminySerie))) ?>"><?= e(sms_bez_diakritiky(sms_text_zruseni([$t]))) ?></textarea>
@@ -776,49 +791,49 @@ document.querySelectorAll('[data-panel]').forEach(function (b) {
   });
 });
 document.querySelectorAll('.zruseni-panel').forEach(function (p) {
+  var zpusob = p.querySelector('.zruseni-zpusob');
   var kolik = p.querySelector('.zruseni-kolik');
   var tlacitko = p.querySelector('button[type=submit]');
-  function prepocet() {
-    var serie = (p.querySelector('input[name=rozsah]:checked') || {}).value === 'serie';
-    var n = +(serie ? kolik.dataset.serie : kolik.dataset.jeden);
-    var oznamit = p.querySelector('input[name=oznamit]');
-    kolik.textContent = '(' + n + ')';
-    oznamit.disabled = n === 0;
-    p.querySelector('textarea').disabled = n === 0 || !oznamit.checked;
-    tlacitko.textContent = (serie ? 'Smazat termíny' : 'Smazat termín') + (n > 0 && oznamit.checked ? ' a poslat e-mail' : '');
-    p.dataset.potvrdit = n > 0 && oznamit.checked ? 'Opravdu? E-mail odejde ' + n + (n === 1 ? ' člověku' : ' lidem') : 'Opravdu smazat?';
-  }
-  p.addEventListener('change', prepocet);
-  prepocet();
-
-  // SMS: text bez diakritiky, počítadlo znaků a zpráv; dokud ho lektorka
-  // neupraví, mění se podle rozsahu (jeden termín / série).
-  var smsBox = p.querySelector('input[name=poslat_sms]');
-  if (!smsBox) { return; }
-  var smsPole = p.querySelector('.sms-pole'), smsText = p.querySelector('textarea[name=sms_text]');
-  var smsDelka = p.querySelector('.sms-delka'), smsKolik = p.querySelector('.sms-kolik');
+  var poleEmail = p.querySelector('.pole-email'), poleSms = p.querySelector('.pole-sms');
+  var smsText = p.querySelector('textarea[name=sms_text]'), smsDelka = p.querySelector('.sms-delka');
   var upraveno = false;
   function bezHacku(t) { return t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
-  function smsPrepocet() {
+  function volba(v) { return p.querySelector('input[name=upozornit][value=' + v + ']'); }
+
+  function prepocet() {
     var serie = (p.querySelector('input[name=rozsah]:checked') || {}).value === 'serie';
-    var n = +(serie ? smsKolik.dataset.serie : smsKolik.dataset.jeden);
-    smsKolik.textContent = '(' + n + ' s telefonem)';
-    smsBox.disabled = n === 0;
-    if (n === 0) { smsBox.checked = false; }
-    smsPole.hidden = !smsBox.checked;
-    if (!upraveno) { smsText.value = serie ? smsText.dataset.serie : smsText.dataset.jeden; }
-    var delka = bezHacku(smsText.value).length;
-    var zprav = delka <= 160 ? 1 : Math.ceil(delka / 153);
-    smsDelka.textContent = delka + ' znaků · ' + zprav + (zprav === 1 ? ' SMS' : ' SMS') + ' na číslo · celkem ' + (zprav * n) + ' SMS. Háčky a čárky se odstraní.';
-    var oz = p.querySelector('input[name=oznamit]');
-    var em = oz.checked && !oz.disabled, sm = smsBox.checked && n > 0;
+    var nEmail = +zpusob.dataset[serie ? 'emailSerie' : 'emailJeden'];
+    var nSms = +zpusob.dataset[serie ? 'smsSerie' : 'smsJeden'];
+
+    // Bez přihlášených není koho upozornit; bez telefonů nejde SMS.
+    ['email', 'sms', 'oba'].forEach(function (v) {
+      var r = volba(v); if (!r) { return; }
+      r.disabled = nEmail === 0 || (v !== 'email' && nSms === 0);
+      if (r.disabled && r.checked) { volba('nic').checked = true; }
+    });
+    var m = (p.querySelector('input[name=upozornit]:checked') || {}).value || 'nic';
+    var em = (m === 'email' || m === 'oba') && nEmail > 0, sm = (m === 'sms' || m === 'oba') && nSms > 0;
+
+    kolik.textContent = nEmail === 0 ? 'Na termín není nikdo přihlášený.'
+      : 'Přihlášených: ' + nEmail + (volba('sms') ? ' · s telefonem: ' + nSms : '');
+    poleEmail.hidden = !em;
+    poleEmail.querySelector('textarea').disabled = !em;
+    if (poleSms) {
+      poleSms.hidden = !sm;
+      smsText.disabled = !sm;
+      if (!upraveno) { smsText.value = serie ? smsText.dataset.serie : smsText.dataset.jeden; }
+      var delka = bezHacku(smsText.value).length, zprav = delka <= 160 ? 1 : Math.ceil(delka / 153);
+      smsDelka.textContent = delka + ' znaků · ' + zprav + ' SMS na číslo · celkem ' + (zprav * nSms) + ' SMS. Háčky a čárky se odstraní.';
+    }
     tlacitko.textContent = (serie ? 'Smazat termíny' : 'Smazat termín') +
       (em && sm ? ' a poslat e-mail + SMS' : em ? ' a poslat e-mail' : sm ? ' a poslat SMS' : '');
-    if (sm) { p.dataset.potvrdit = 'Opravdu? Odejde ' + (em ? 'e-mail a ' : '') + 'SMS (' + n + ')'; }
+    p.dataset.potvrdit = em || sm
+      ? 'Opravdu? Odejde ' + (em ? 'e-mail (' + nEmail + ')' : '') + (em && sm ? ' a ' : '') + (sm ? 'SMS (' + nSms + ')' : '')
+      : 'Opravdu smazat?';
   }
-  smsText.addEventListener('input', function () { upraveno = true; smsPrepocet(); });
-  p.addEventListener('change', smsPrepocet);
-  smsPrepocet();
+  if (smsText) { smsText.addEventListener('input', function () { upraveno = true; prepocet(); }); }
+  p.addEventListener('change', prepocet);
+  prepocet();
 });
 
 /* Náhled opakování: kolik termínů vznikne a kdy. Počítá stejně jako server

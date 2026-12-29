@@ -184,24 +184,26 @@ if ($prihlasen && in_array($akce, ['pridat', 'upravit', 'smazat', 'smazat_serii'
         presmeruj('?ok=trvala_zrusena#pravidelni');
     }
 
-    // Termín a všechny pozdější ze stejné série (dřívější zůstanou).
-    if ($akce === 'smazat_serii') {
-        $t = $pdo->prepare('SELECT serie, datum FROM terminy WHERE id = :id');
-        $t->execute([':id' => (int) ($_POST['id'] ?? 0)]);
-        $od = $t->fetch();
-        $smazano = 0;
-        if ($od && $od['serie'] !== '') {
-            $d = $pdo->prepare('DELETE FROM terminy WHERE serie = :s AND datum >= :d');
-            $d->execute([':s' => $od['serie'], ':d' => $od['datum']]);
-            $smazano = $d->rowCount();
+    // Smazání termínu, případně i všech pozdějších ze stejné série
+    // (dřívější zůstanou). Přihlášeným na nadcházející termíny může odejít
+    // e-mail o zrušení s důvodem od lektorky.
+    if ($akce === 'smazat' || $akce === 'smazat_serii') {
+        $id = (int) ($_POST['id'] ?? 0);
+        $ids = [$id];
+        if ($akce === 'smazat_serii' || ($_POST['rozsah'] ?? '') === 'serie') {
+            $t = $pdo->prepare('SELECT serie, datum FROM terminy WHERE id = :id');
+            $t->execute([':id' => $id]);
+            $od = $t->fetch();
+            if ($od && $od['serie'] !== '') {
+                $s = $pdo->prepare('SELECT id FROM terminy WHERE serie = :s AND datum >= :d');
+                $s->execute([':s' => $od['serie'], ':d' => $od['datum']]);
+                $ids = $s->fetchAll(PDO::FETCH_COLUMN);
+            }
         }
-        presmeruj('?ok=smazana_serie&terminu=' . $smazano);
-    }
-
-    if ($akce === 'smazat') {
-        $s = $pdo->prepare('DELETE FROM terminy WHERE id = :id');
-        $s->execute([':id' => (int) ($_POST['id'] ?? 0)]);
-        presmeruj('?ok=smazano');
+        [$smazano, $emailu, $chyb] = zrus_terminy($pdo, $ids, trim((string) ($_POST['duvod'] ?? '')),
+                                                 !empty($_POST['oznamit']));
+        presmeruj('?ok=' . ($smazano > 1 ? 'smazana_serie' : 'smazano') . '&terminu=' . $smazano
+                  . '&emailu=' . $emailu . ($chyb > 0 ? '&chyb=' . $chyb : ''));
     }
 
     if ($akce === 'smazat_rezervaci') {
@@ -301,11 +303,20 @@ $okZpravy = [
 if (isset($_GET['ok'], $okZpravy[$_GET['ok']])) {
     $zprava = $okZpravy[$_GET['ok']];
 }
-if (isset($_GET['terminu'])) {
+if (isset($_GET['terminu']) && ($_GET['ok'] ?? '') === 'pridano_serie') {
     $n = (int) $_GET['terminu'];
-    $zprava = ($_GET['ok'] ?? '') === 'smazana_serie'
-        ? 'Smazáno ' . $n . ' ' . ($n === 1 ? 'termín' : ($n < 5 ? 'termíny' : 'termínů')) . ' ze série včetně rezervací.'
-        : 'Přidáno ' . $n . ' ' . ($n < 5 ? 'termíny' : 'termínů') . '.';
+    $zprava = 'Přidáno ' . $n . ' ' . ($n < 5 ? 'termíny' : 'termínů') . '.';
+} elseif (isset($_GET['terminu'])) {
+    $n = (int) $_GET['terminu'];
+    $zprava = $n === 1 ? 'Termín byl smazán včetně rezervací.'
+        : 'Smazáno ' . $n . ' ' . ($n < 5 ? 'termíny' : 'termínů') . ' ze série včetně rezervací.';
+}
+if (isset($_GET['emailu']) && (int) $_GET['emailu'] > 0) {
+    $m = (int) $_GET['emailu'];
+    $zprava .= ' E-mail o zrušení odešel ' . $m . ' ' . ($m === 1 ? 'přihlášenému' : 'přihlášeným') . '.';
+}
+if (isset($_GET['chyb'])) {
+    $zprava .= ' ' . (int) $_GET['chyb'] . ' e-mailů se nepodařilo odeslat.';
 }
 if (isset($_GET['pocet'])) {
     $pocet = (int) $_GET['pocet'];
@@ -592,20 +603,20 @@ $csrf = csrf_token();
       <?php if (!(int) $t['zverejnit']): ?><span class="badge badge--skryty">Skrytý</span><?php endif; ?>
       <div class="termin-akce">
         <a class="btn btn--ghost btn--mini" href="?edit=<?= (int) $t['id'] ?>">Upravit</a>
-        <?php if (($t['serie'] ?? '') !== '' && !$minuly):
-            $dalsi = $pdo->prepare('SELECT COUNT(*), COALESCE(SUM((SELECT COUNT(*) FROM rezervace r WHERE r.termin_id = x.id)), 0)
-                                    FROM terminy x WHERE x.serie = :s AND x.datum >= :d');
-            $dalsi->execute([':s' => $t['serie'], ':d' => $t['datum']]);
-            [$vSerii, $rezVSerii] = $dalsi->fetch(PDO::FETCH_NUM);
-            if ((int) $vSerii > 1): ?>
-          <form method="post" data-potvrdit="Smazat <?= (int) $vSerii ?> termínů?"
-                title="Smaže tento termín a ještě <?= (int) $vSerii - 1 ?> ze série<?= (int) $rezVSerii > 0 ? ' včetně ' . (int) $rezVSerii . ' rezervací' : '' ?>">
-            <input type="hidden" name="akce" value="smazat_serii">
-            <input type="hidden" name="csrf" value="<?= e($csrf) ?>">
-            <input type="hidden" name="id" value="<?= (int) $t['id'] ?>">
-            <button class="btn btn--ghost btn--mini" type="submit">Smazat i další v sérii (<?= (int) $vSerii - 1 ?>)</button>
-          </form>
-        <?php endif; endif; ?>
+        <?php
+          // Série: kolik termínů od tohoto dál a kolik lidí je na nich přihlášeno.
+          $vSerii = 1; $lidiVSerii = 0;
+          if (($t['serie'] ?? '') !== '' && !$minuly) {
+              $dalsi = $pdo->prepare('SELECT COUNT(DISTINCT x.id), COUNT(DISTINCT LOWER(r.email)) FROM terminy x
+                                      LEFT JOIN rezervace r ON r.termin_id = x.id WHERE x.serie = :s AND x.datum >= :d');
+              $dalsi->execute([':s' => $t['serie'], ':d' => $t['datum']]);
+              [$vSerii, $lidiVSerii] = array_map('intval', $dalsi->fetch(PDO::FETCH_NUM));
+          }
+          $panel = !$minuly && ($obsazeno > 0 || $vSerii > 1);
+        ?>
+        <?php if ($panel): ?>
+          <button class="btn btn--ghost btn--mini" type="button" data-panel="zrusit<?= (int) $t['id'] ?>">Smazat…</button>
+        <?php else: ?>
         <form method="post" data-potvrdit="Opravdu smazat?"
               title="Smaže termín<?= $obsazeno > 0 ? ' včetně ' . $obsazeno . ' rezervací' : '' ?>">
           <input type="hidden" name="akce" value="smazat">
@@ -613,8 +624,34 @@ $csrf = csrf_token();
           <input type="hidden" name="id" value="<?= (int) $t['id'] ?>">
           <button class="btn btn--ghost btn--mini" type="submit">Smazat</button>
         </form>
+        <?php endif; ?>
       </div>
     </div>
+    <?php if ($panel): ?>
+    <form method="post" class="zruseni-panel" id="zrusit<?= (int) $t['id'] ?>" hidden
+          data-potvrdit="Opravdu smazat?">
+      <input type="hidden" name="akce" value="smazat">
+      <input type="hidden" name="csrf" value="<?= e($csrf) ?>">
+      <input type="hidden" name="id" value="<?= (int) $t['id'] ?>">
+      <?php if ($vSerii > 1): ?>
+        <div class="zruseni-rozsah">
+          <label class="prepinac"><input type="radio" name="rozsah" value="jeden" checked> Jen tento termín</label>
+          <label class="prepinac"><input type="radio" name="rozsah" value="serie"> Tento a dalších <?= $vSerii - 1 ?> ze série</label>
+        </div>
+      <?php endif; ?>
+      <label class="prepinac">
+        <input type="checkbox" name="oznamit" value="1" checked>
+        Poslat přihlášeným e-mail o zrušení
+        <span class="text-grey zruseni-kolik" data-jeden="<?= $obsazeno ?>" data-serie="<?= $lidiVSerii ?>">(<?= $obsazeno ?>)</span>
+      </label>
+      <label style="margin-top:1rem">Důvod nebo vzkaz do e-mailu (nepovinné)</label>
+      <textarea name="duvod" rows="3" maxlength="1000" placeholder="Například: Lekce se ze zdravotních důvodů ruší. Náhradní termín vypíšeme co nejdřív."></textarea>
+      <div style="display:flex;gap:.75rem;margin-top:1rem;flex-wrap:wrap">
+        <button class="btn btn--mini" type="submit">Smazat termín</button>
+        <button class="btn btn--ghost btn--mini" type="button" data-panel="zrusit<?= (int) $t['id'] ?>">Zpět</button>
+      </div>
+    </form>
+    <?php endif; ?>
     <details <?= count($lide) > 0 && !$minuly ? '' : '' ?>>
       <summary>Přihlášení účastníci (<?= count($lide) ?>)</summary>
       <div class="ucastnici">
@@ -675,6 +712,7 @@ document.querySelectorAll('form[data-potvrdit]').forEach(function (form) {
   form.addEventListener('submit', function (e) {
     if (nabito) { return; }          // druhý klik: odešli
     e.preventDefault();              // první klik: jen se zeptej
+    puvodni = btn.textContent;       // text se může měnit (panel zrušení)
     nabito = true;
     btn.textContent = form.dataset.potvrdit;
     btn.classList.add('btn--potvrdit');
@@ -683,6 +721,32 @@ document.querySelectorAll('form[data-potvrdit]').forEach(function (form) {
   });
 
   btn.addEventListener('blur', function () { if (nabito) { setTimeout(reset, 200); } });
+});
+
+/* Panel pro smazání termínu s přihlášenými: otevřít/zavřít a přepočítat,
+   kolika lidem e-mail odejde a co přesně tlačítko smaže. */
+document.querySelectorAll('[data-panel]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var p = document.getElementById(b.dataset.panel);
+    p.hidden = !p.hidden;
+    if (!p.hidden) { p.querySelector('textarea').focus(); }
+  });
+});
+document.querySelectorAll('.zruseni-panel').forEach(function (p) {
+  var kolik = p.querySelector('.zruseni-kolik');
+  var tlacitko = p.querySelector('button[type=submit]');
+  function prepocet() {
+    var serie = (p.querySelector('input[name=rozsah]:checked') || {}).value === 'serie';
+    var n = +(serie ? kolik.dataset.serie : kolik.dataset.jeden);
+    var oznamit = p.querySelector('input[name=oznamit]');
+    kolik.textContent = '(' + n + ')';
+    oznamit.disabled = n === 0;
+    p.querySelector('textarea').disabled = n === 0 || !oznamit.checked;
+    tlacitko.textContent = (serie ? 'Smazat termíny' : 'Smazat termín') + (n > 0 && oznamit.checked ? ' a poslat e-mail' : '');
+    p.dataset.potvrdit = n > 0 && oznamit.checked ? 'Opravdu? E-mail odejde ' + n + (n === 1 ? ' člověku' : ' lidem') : 'Opravdu smazat?';
+  }
+  p.addEventListener('change', prepocet);
+  prepocet();
 });
 
 /* Náhled opakování: kolik termínů vznikne a kdy. Počítá stejně jako server

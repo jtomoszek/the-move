@@ -289,3 +289,39 @@ function odesli_pripominky(PDO $pdo): int
 
     return $odeslano;
 }
+
+/**
+ * Smaže termíny i s rezervacemi. U termínů, které ještě neproběhly, může
+ * přihlášeným poslat e-mail o zrušení — každému jeden se všemi jeho
+ * rušenými termíny. Vrací [smazaných termínů, odeslaných e-mailů, chyb].
+ */
+function zrus_terminy(PDO $pdo, array $terminIds, string $duvod = '', bool $oznamit = true): array
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval', $terminIds))));
+    if (!$ids) { return [0, 0, 0]; }
+    $mista = implode(',', array_fill(0, count($ids), '?'));
+
+    $odeslano = 0;
+    $chyb = 0;
+    if ($oznamit) {
+        $s = $pdo->prepare("SELECT r.jmeno, r.email, t.* FROM rezervace r JOIN terminy t ON t.id = r.termin_id
+                            WHERE r.termin_id IN ($mista) AND t.datum >= ? AND r.email != ''
+                            ORDER BY t.datum, t.cas_od");
+        $s->execute([...$ids, date('Y-m-d')]);
+        $lide = [];
+        foreach ($s->fetchAll() as $r) {
+            $klic = mb_strtolower(trim((string) $r['email']));
+            $lide[$klic] ??= ['jmeno' => $r['jmeno'], 'email' => trim((string) $r['email']), 'terminy' => []];
+            $lide[$klic]['terminy'][(int) $r['id']] = $r;   // t.* → id je id termínu
+        }
+        foreach ($lide as $osoba) {
+            email_zruseni($osoba, array_values($osoba['terminy']), $duvod) ? $odeslano++ : $chyb++;
+        }
+    }
+
+    $d = $pdo->prepare("DELETE FROM terminy WHERE id IN ($mista)");
+    $d->execute($ids);
+
+    return [$d->rowCount(), $odeslano, $chyb];
+}
+

@@ -98,3 +98,7 @@ details[open] summary::before { content:"− "; }
 .prijemci-seznam .prepinac { text-transform:none; letter-spacing:0; font-size:.875rem; }
 
 [hidden] { display:none !important; }
+.zruseni-panel { margin:.25rem 0 1rem; padding:1.25rem; background:var(--soft); border-left:3px solid #d0342c; }
+.zruseni-panel .prepinac { text-transform:none; letter-spacing:0; font-size:.875rem; }
+.zruseni-rozsah { display:flex; gap:1.5rem; flex-wrap:wrap; margin-bottom:.75rem; }
+

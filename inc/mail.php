@@ -373,10 +373,10 @@ function email_pravidelne(array $prihlaska, array $rezervace): bool
  * Oznámení pravidelnému účastníkovi, že přibyly nové termíny skupinových
  * lekcí. Nikam ho nepřihlašuje — tlačítko vede na stránku s výběrem.
  */
-function email_nove_terminy(array $prihlaska, array $terminy): bool
+/** Řádky tabulky termínů pro blok „seznam" v šabloně e-mailu. */
+function seznam_terminu_html(array $terminy): string
 {
     $radky = '';
-    $seznamText = '';
     foreach ($terminy as $t) {
         $radky .= '<tr>'
             . '<td width="180" valign="top" style="padding:14px 0;border-top:1px solid #e6e6e6;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:22px;mso-line-height-rule:exactly;color:#999999;">'
@@ -384,6 +384,16 @@ function email_nove_terminy(array $prihlaska, array $terminy): bool
             . '<td valign="top" style="padding:14px 0;border-top:1px solid #e6e6e6;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:22px;mso-line-height-rule:exactly;color:#111111;">'
             . termin_radek_html($t)
             . '</td></tr>';
+    }
+
+    return $radky;
+}
+
+function email_nove_terminy(array $prihlaska, array $terminy): bool
+{
+    $radky = seznam_terminu_html($terminy);
+    $seznamText = '';
+    foreach ($terminy as $t) {
         $seznamText .= '- ' . termin_textem($t) . "\n";
     }
 
@@ -426,6 +436,77 @@ function email_nove_terminy(array $prihlaska, array $terminy): bool
 
     return posli_mail((string) $prihlaska['email'], (string) $prihlaska['jmeno'],
         $pocet === 1 ? 'Nový termín skupinové lekce' : 'Nové termíny skupinových lekcí', $html, $text);
+}
+
+/**
+ * Zrušení termínu (nebo více termínů ze série) lektorkou. Jeden e-mail na
+ * člověka se všemi jeho zrušenými termíny; $duvod je volný text lektorky.
+ */
+function email_zruseni(array $osoba, array $terminy, string $duvod): bool
+{
+    $pocet = count($terminy);
+    if ($pocet === 0) { return false; }
+    $prvni = $terminy[0];
+    $typy = array_unique(array_map(fn ($t) => overeny_typ($t['typ'] ?? null), $terminy));
+    $jedenTyp = count($typy) === 1 ? reset($typy) : '';
+
+    if ($pocet === 1) {
+        $nadpis = ['lekce' => 'Lekce se ruší.', 'workshop' => 'Workshop se ruší.', 'seminar' => 'Seminář se ruší.'][$jedenTyp] ?? 'Termín se ruší.';
+        $co = ['lekce' => 'skupinová lekce', 'workshop' => 'workshop', 'seminar' => 'seminář'][$jedenTyp] ?? 'termín';
+        $perex = 'Omlouváme se, ale ' . $co . ' ' . datum_slovy($prvni['datum']) . ' v ' . $prvni['cas_od']
+            . ', na ' . ($jedenTyp === 'lekce' ? 'kterou' : 'který') . ' jste přihlášeni, se nebude konat.'
+            . ' Vaši rezervaci jsme zrušili, nemusíte nic dělat.';
+        $predmet = 'Zrušeno: ' . nazev_typu($prvni['typ'] ?? null) . ' ' . ceske_datum($prvni['datum']) . ' v ' . $prvni['cas_od'];
+    } else {
+        $nadpis = 'Termíny se ruší.';
+        $perex = 'Omlouváme se, ale ' . $pocet . ' ' . ($pocet < 5 ? 'termíny' : 'termínů')
+            . ', na které jste přihlášeni, se ' . ($pocet < 5 ? 'nebudou' : 'nebude') . ' konat.'
+            . ' Rezervace jsme zrušili, nemusíte nic dělat.';
+        $predmet = 'Zrušené termíny: ' . implode(', ', array_map(fn ($t) => ceske_datum($t['datum']), array_slice($terminy, 0, 4)))
+            . ($pocet > 4 ? ' a další' : '');
+    }
+
+    $duvod = trim($duvod);
+    $duvodHtml = '';
+    foreach (preg_split('~\n\s*\n~', $duvod) ?: [] as $i => $o) {
+        if (trim($o) === '') { continue; }
+        $duvodHtml .= '<p style="margin:' . ($i === 0 ? '0' : '16px 0 0 0')
+            . ';font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:26px;'
+            . 'mso-line-height-rule:exactly;color:#111111;">'
+            . nl2br(htmlspecialchars(trim($o), ENT_QUOTES, 'UTF-8')) . '</p>';
+    }
+
+    $html = sablona_zprava(mail_zaklad() + [
+        'titulek'           => 'Zrušení termínu · The Move',
+        'preheader'         => $duvod !== '' ? mb_substr(preg_replace('~\s+~', ' ', $duvod) ?? '', 0, 140) : $perex,
+        'stitek'            => 'Zrušení',
+        'nadpis'            => $nadpis,
+        'perex'             => $perex,
+        'html_volny_text'   => $duvodHtml,
+        'nazev_seznamu'     => $pocet === 1 ? 'Zrušený termín' : 'Zrušené termíny',
+        'html_seznam_radky' => seznam_terminu_html($terminy),
+        'tlacitko_url'      => zakladni_url() . '/terminy.html',
+        'tlacitko_text'     => 'Vybrat jiný termín',
+        'html_zruseni'      => 'Omlouváme se za komplikace a těšíme se na vás příště.',
+    ], [
+        'perex'      => true,
+        'volny_text' => $duvodHtml !== '',
+        'detail'     => false,
+        'seznam'     => true,
+        'perex2'     => false,
+        'pravidelne' => false,
+    ]);
+
+    $text = $nadpis . "\n\n" . $perex . "\n"
+        . ($duvod !== '' ? "\n" . $duvod . "\n" : '')
+        . "\n" . ($pocet === 1 ? 'Zrušený termín' : 'Zrušené termíny') . ":\n"
+        . implode('', array_map(fn ($t) => '- ' . termin_textem($t) . "\n", $terminy)) . "\n"
+        . 'Vybrat jiný termín: ' . zakladni_url() . "/terminy.html\n\n"
+        . "Omlouváme se za komplikace a těšíme se na vás příště.\n\n"
+        . 'Dotazy: ' . MAIL_ODESILATEL . ' · ' . MAIL_TELEFON . "\n"
+        . MAIL_FIRMA . "\n";
+
+    return posli_mail((string) $osoba['email'], (string) $osoba['jmeno'], $predmet, $html, $text);
 }
 
 /**

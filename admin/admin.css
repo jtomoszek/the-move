@@ -10,7 +10,7 @@ a { color:inherit; }
 .card h2 { margin-bottom:1.5rem; padding-top:.75rem; position:relative; }
 .card h2::before { content:""; position:absolute; top:0; left:0; width:2.25rem; height:2px; background:var(--yellow); }
 label { display:block; font-size:12px; letter-spacing:.5px; text-transform:uppercase; margin-bottom:.35rem; }
-input[type=text],input[type=password],input[type=email],input[type=date],input[type=time],input[type=number],select,textarea {
+input[type=text],input[type=password],input[type=email],input[type=tel],input[type=date],input[type=time],input[type=number],select,textarea {
   width:100%; font-family:inherit; font-size:.9375rem; padding:.6rem .75rem;
   border:1px solid var(--line); background:var(--paper); border-radius:0; }
 textarea { resize:vertical; line-height:1.5; }
@@ -88,3 +88,13 @@ details[open] summary::before { content:"− "; }
 
 .pruh { height:6px; background:var(--line); margin-top:1.25rem; }
 .pruh-vypln { height:100%; background:var(--yellow); transition:width .3s ease; }
+.znacka--stitek { border-color:var(--line); background:var(--soft); }
+.stitky-volba { display:flex; flex-wrap:wrap; gap:.6rem 1.25rem; align-items:center; margin-top:.5rem; }
+.stitky-volba .prepinac { text-transform:none; letter-spacing:0; font-size:.875rem; }
+.hromadne-pruh { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; margin-top:1.25rem; font-size:.8125rem; }
+.hromadne-pruh select, .hromadne-pruh input[type=text] { width:auto; min-width:10rem; }
+.prijemci-volba { display:grid; gap:.6rem; margin:.5rem 0 1.25rem; }
+.prijemci-seznam { max-height:22rem; overflow:auto; border:1px solid var(--line); border-radius:12px; padding:.75rem 1rem; display:grid; gap:.35rem; }
+.prijemci-seznam .prepinac { text-transform:none; letter-spacing:0; font-size:.875rem; }
+
+[hidden] { display:none !important; }

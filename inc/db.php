@@ -118,6 +118,28 @@ function db(): PDO
             vytvoreno TEXT    NOT NULL DEFAULT (datetime('now'))
         )");
 
+        // Štítky klientů — volné skupiny, podle kterých lze posílat novinky.
+        $pdo->exec("CREATE TABLE IF NOT EXISTS stitky (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            nazev     TEXT    NOT NULL,
+            vytvoreno TEXT    NOT NULL DEFAULT (datetime('now'))
+        )");
+        $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS stitky_nazev ON stitky (nazev COLLATE NOCASE)');
+        $pdo->exec("CREATE TABLE IF NOT EXISTS klient_stitky (
+            klient_id INTEGER NOT NULL REFERENCES klienti(id) ON DELETE CASCADE,
+            stitek_id INTEGER NOT NULL REFERENCES stitky(id) ON DELETE CASCADE,
+            PRIMARY KEY (klient_id, stitek_id)
+        )");
+
+        // Příjemci konkrétní novinky. Seznam se uloží při založení, takže
+        // rozesílání po dávkách nikoho nevynechá ani nepošle dvakrát.
+        $pdo->exec("CREATE TABLE IF NOT EXISTS novinky_prijemci (
+            novinka_id INTEGER NOT NULL REFERENCES novinky(id) ON DELETE CASCADE,
+            klient_id  INTEGER NOT NULL,
+            stav       TEXT    NOT NULL DEFAULT 'ceka',   -- ceka / odeslano / chyba / preskoceno
+            PRIMARY KEY (novinka_id, klient_id)
+        )");
+
         // Trvalá přihláška: člověk chodí na pravidelné skupinové lekce a každou
         // nově vypsanou mu systém přidá sám.
         $pdo->exec("CREATE TABLE IF NOT EXISTS trvale_prihlasky (
@@ -138,6 +160,8 @@ function db(): PDO
         doplnit_sloupec($pdo, 'terminy', 'poznamka_email', "TEXT NOT NULL DEFAULT ''");
         // Opakované termíny založené najednou sdílejí identifikátor série.
         doplnit_sloupec($pdo, 'terminy', 'serie', "TEXT NOT NULL DEFAULT ''");
+        // Komu novinka šla, čitelně pro přehled odeslaných.
+        doplnit_sloupec($pdo, 'novinky', 'komu', "TEXT NOT NULL DEFAULT ''");
         // 0 = pravidelní účastníci o tomto termínu ještě nedostali e-mail
         doplnit_sloupec($pdo, 'terminy', 'oznameno', 'INTEGER NOT NULL DEFAULT 1');
         doplnit_sloupec($pdo, 'rezervace', 'token', "TEXT NOT NULL DEFAULT ''");

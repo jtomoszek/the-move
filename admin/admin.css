@@ -106,3 +106,6 @@ details[open] summary::before { content:"− "; }
 .text-uprava:first-of-type { border-top: 0; }
 .text-uprava p { margin: .15rem 0; }
 .tabulka a.btn, .tabulka a.btn:hover { color:#fff; border-bottom:0; }
+
+/* Zaškrtávací políčka a přepínače ve žluté barvě webu (místo modré prohlížeče). */
+input[type=checkbox], input[type=radio] { accent-color: var(--yellow); }

@@ -293,12 +293,13 @@ function odesli_pripominky(PDO $pdo): int
 /**
  * Smaže termíny i s rezervacemi. U termínů, které ještě neproběhly, může
  * přihlášeným poslat e-mail o zrušení — každému jeden se všemi jeho
- * rušenými termíny. Vrací [smazaných termínů, odeslaných e-mailů, chyb].
+ * rušenými termíny, a volitelně SMS. Vrací [smazaných termínů, odeslaných
+ * e-mailů, chyb e-mailů, odeslaných SMS, chyba SMS].
  */
-function zrus_terminy(PDO $pdo, array $terminIds, string $duvod = '', bool $oznamit = true): array
+function zrus_terminy(PDO $pdo, array $terminIds, string $duvod = '', bool $oznamit = true, string $smsText = ''): array
 {
     $ids = array_values(array_unique(array_filter(array_map('intval', $terminIds))));
-    if (!$ids) { return [0, 0, 0]; }
+    if (!$ids) { return [0, 0, 0, 0, '']; }
     $mista = implode(',', array_fill(0, count($ids), '?'));
 
     $odeslano = 0;
@@ -319,9 +320,28 @@ function zrus_terminy(PDO $pdo, array $terminIds, string $duvod = '', bool $ozna
         }
     }
 
+    // SMS všem přihlášeným na nadcházející termíny, kdo mají telefon
+    // (z rezervace, jinak z kartotéky). Každé číslo jen jednou.
+    $sms = 0;
+    $smsChyba = '';
+    if (trim($smsText) !== '') {
+        require_once __DIR__ . '/sms.php';
+        $s = $pdo->prepare("SELECT COALESCE(NULLIF(TRIM(r.telefon), ''), k.telefon, '') AS tel
+                            FROM rezervace r JOIN terminy t ON t.id = r.termin_id
+                            LEFT JOIN klienti k ON k.email = r.email COLLATE NOCASE
+                            WHERE r.termin_id IN ($mista) AND t.datum >= ?");
+        $s->execute([...$ids, date('Y-m-d')]);
+        $telefony = array_filter($s->fetchAll(PDO::FETCH_COLUMN));
+        if ($telefony) {
+            $v = sms_posli($pdo, $telefony, $smsText);
+            $sms = $v['odeslano'];
+            $smsChyba = $v['chyba'];
+        }
+    }
+
     $d = $pdo->prepare("DELETE FROM terminy WHERE id IN ($mista)");
     $d->execute($ids);
 
-    return [$d->rowCount(), $odeslano, $chyb];
+    return [$d->rowCount(), $odeslano, $chyb, $sms, $smsChyba];
 }
 

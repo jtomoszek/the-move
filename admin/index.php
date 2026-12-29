@@ -8,6 +8,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/../inc/rezervace.php';
+require_once __DIR__ . '/../inc/sms.php';
 require __DIR__ . '/../inc/prihlaseni.php';
 
 spust_session();
@@ -200,10 +201,12 @@ if ($prihlasen && in_array($akce, ['pridat', 'upravit', 'smazat', 'smazat_serii'
                 $ids = $s->fetchAll(PDO::FETCH_COLUMN);
             }
         }
-        [$smazano, $emailu, $chyb] = zrus_terminy($pdo, $ids, trim((string) ($_POST['duvod'] ?? '')),
-                                                 !empty($_POST['oznamit']));
+        $smsText = !empty($_POST['poslat_sms']) ? trim((string) ($_POST['sms_text'] ?? '')) : '';
+        [$smazano, $emailu, $chyb, $sms, $smsChyba] = zrus_terminy($pdo, $ids, trim((string) ($_POST['duvod'] ?? '')),
+                                                 !empty($_POST['oznamit']), $smsText);
         presmeruj('?ok=' . ($smazano > 1 ? 'smazana_serie' : 'smazano') . '&terminu=' . $smazano
-                  . '&emailu=' . $emailu . ($chyb > 0 ? '&chyb=' . $chyb : ''));
+                  . '&emailu=' . $emailu . ($chyb > 0 ? '&chyb=' . $chyb : '')
+                  . ($smsText !== '' ? '&sms=' . $sms . ($smsChyba !== '' ? '&smschyba=' . rawurlencode($smsChyba) : '') : ''));
     }
 
     if ($akce === 'smazat_rezervaci') {
@@ -318,6 +321,13 @@ if (isset($_GET['emailu']) && (int) $_GET['emailu'] > 0) {
 if (isset($_GET['chyb'])) {
     $zprava .= ' ' . (int) $_GET['chyb'] . ' e-mailů se nepodařilo odeslat.';
 }
+if (isset($_GET['sms'])) {
+    $n = (int) $_GET['sms'];
+    $zprava .= ' SMS: odesláno ' . $n . '.';
+    if (isset($_GET['smschyba'])) {
+        $zprava .= ' Problém s SMS: ' . mb_substr((string) $_GET['smschyba'], 0, 120) . '.';
+    }
+}
 if (isset($_GET['pocet'])) {
     $pocet = (int) $_GET['pocet'];
     $zprava = $pocet === 0
@@ -414,6 +424,7 @@ $csrf = csrf_token();
       <a class="btn btn--mini" href="index.php">Termíny</a>
       <a class="btn btn--ghost btn--mini" href="klienti.php">Klienti</a>
       <a class="btn btn--ghost btn--mini" href="novinky.php">Novinky</a>
+      <a class="btn btn--ghost btn--mini" href="sms.php">SMS</a>
       <a class="btn btn--ghost btn--mini" href="uzivatele.php">Uživatelé</a>
       <a class="btn btn--ghost btn--mini" href="../index.html#terminy">Zobrazit web</a>
       <a class="btn btn--ghost btn--mini" href="?heslo=1">Změna hesla</a>
@@ -605,7 +616,7 @@ $csrf = csrf_token();
         <a class="btn btn--ghost btn--mini" href="?edit=<?= (int) $t['id'] ?>">Upravit</a>
         <?php
           // Série: kolik termínů od tohoto dál a kolik lidí je na nich přihlášeno.
-          $vSerii = 1; $lidiVSerii = 0;
+          $vSerii = 1; $lidiVSerii = 0; $telVSerii = 0; $terminySerie = [$t];
           if (($t['serie'] ?? '') !== '' && !$minuly) {
               $dalsi = $pdo->prepare('SELECT COUNT(DISTINCT x.id), COUNT(DISTINCT LOWER(r.email)) FROM terminy x
                                       LEFT JOIN rezervace r ON r.termin_id = x.id WHERE x.serie = :s AND x.datum >= :d');
@@ -613,6 +624,25 @@ $csrf = csrf_token();
               [$vSerii, $lidiVSerii] = array_map('intval', $dalsi->fetch(PDO::FETCH_NUM));
           }
           $panel = !$minuly && ($obsazeno > 0 || $vSerii > 1);
+          // Kolik lidí má telefon (pro SMS) a výchozí text SMS.
+          $smsZap = $panel && sms_zapnuto($pdo);
+          if ($smsZap) {
+              $telefony = function (string $kde, array $p) use ($pdo): int {
+                  $q = $pdo->prepare("SELECT COUNT(DISTINCT COALESCE(NULLIF(TRIM(r.telefon), ''), k.telefon))
+                      FROM rezervace r JOIN terminy x ON x.id = r.termin_id
+                      LEFT JOIN klienti k ON k.email = r.email COLLATE NOCASE
+                      WHERE $kde AND COALESCE(NULLIF(TRIM(r.telefon), ''), k.telefon, '') != ''");
+                  $q->execute($p);
+                  return (int) $q->fetchColumn();
+              };
+              $telJeden = $telefony('x.id = ?', [(int) $t['id']]);
+              if ($vSerii > 1) {
+                  $telVSerii = $telefony('x.serie = ? AND x.datum >= ?', [$t['serie'], $t['datum']]);
+                  $q = $pdo->prepare('SELECT * FROM terminy WHERE serie = ? AND datum >= ? ORDER BY datum');
+                  $q->execute([$t['serie'], $t['datum']]);
+                  $terminySerie = $q->fetchAll();
+              }
+          }
         ?>
         <?php if ($panel): ?>
           <button class="btn btn--ghost btn--mini" type="button" data-panel="zrusit<?= (int) $t['id'] ?>">Smazat…</button>
@@ -636,7 +666,7 @@ $csrf = csrf_token();
       <?php if ($vSerii > 1): ?>
         <div class="zruseni-rozsah">
           <label class="prepinac"><input type="radio" name="rozsah" value="jeden" checked> Jen tento termín</label>
-          <label class="prepinac"><input type="radio" name="rozsah" value="serie"> Tento a dalších <?= $vSerii - 1 ?> ze série</label>
+          <label class="prepinac"><input type="radio" name="rozsah" value="serie"> Tento a ještě <?= $vSerii - 1 ?> ze série</label>
         </div>
       <?php endif; ?>
       <label class="prepinac">
@@ -646,6 +676,19 @@ $csrf = csrf_token();
       </label>
       <label style="margin-top:1rem">Důvod nebo vzkaz do e-mailu (nepovinné)</label>
       <textarea name="duvod" rows="3" maxlength="1000" placeholder="Například: Lekce se ze zdravotních důvodů ruší. Náhradní termín vypíšeme co nejdřív."></textarea>
+      <?php if ($smsZap): ?>
+        <label class="prepinac" style="margin-top:1rem">
+          <input type="checkbox" name="poslat_sms" value="1">
+          Poslat i SMS
+          <span class="text-grey sms-kolik" data-jeden="<?= $telJeden ?>" data-serie="<?= $telVSerii ?>">(<?= $telJeden ?> s telefonem)</span>
+        </label>
+        <div class="sms-pole" hidden>
+          <textarea name="sms_text" rows="3" maxlength="<?= SMS_MAX_ZNAKU ?>"
+                    data-jeden="<?= e(sms_bez_diakritiky(sms_text_zruseni([$t]))) ?>"
+                    data-serie="<?= e(sms_bez_diakritiky(sms_text_zruseni($terminySerie))) ?>"><?= e(sms_bez_diakritiky(sms_text_zruseni([$t]))) ?></textarea>
+          <p class="text-grey sms-delka" style="font-size:.75rem;margin-top:.35rem"></p>
+        </div>
+      <?php endif; ?>
       <div style="display:flex;gap:.75rem;margin-top:1rem;flex-wrap:wrap">
         <button class="btn btn--mini" type="submit">Smazat termín</button>
         <button class="btn btn--ghost btn--mini" type="button" data-panel="zrusit<?= (int) $t['id'] ?>">Zpět</button>
@@ -747,6 +790,35 @@ document.querySelectorAll('.zruseni-panel').forEach(function (p) {
   }
   p.addEventListener('change', prepocet);
   prepocet();
+
+  // SMS: text bez diakritiky, počítadlo znaků a zpráv; dokud ho lektorka
+  // neupraví, mění se podle rozsahu (jeden termín / série).
+  var smsBox = p.querySelector('input[name=poslat_sms]');
+  if (!smsBox) { return; }
+  var smsPole = p.querySelector('.sms-pole'), smsText = p.querySelector('textarea[name=sms_text]');
+  var smsDelka = p.querySelector('.sms-delka'), smsKolik = p.querySelector('.sms-kolik');
+  var upraveno = false;
+  function bezHacku(t) { return t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  function smsPrepocet() {
+    var serie = (p.querySelector('input[name=rozsah]:checked') || {}).value === 'serie';
+    var n = +(serie ? smsKolik.dataset.serie : smsKolik.dataset.jeden);
+    smsKolik.textContent = '(' + n + ' s telefonem)';
+    smsBox.disabled = n === 0;
+    if (n === 0) { smsBox.checked = false; }
+    smsPole.hidden = !smsBox.checked;
+    if (!upraveno) { smsText.value = serie ? smsText.dataset.serie : smsText.dataset.jeden; }
+    var delka = bezHacku(smsText.value).length;
+    var zprav = delka <= 160 ? 1 : Math.ceil(delka / 153);
+    smsDelka.textContent = delka + ' znaků · ' + zprav + (zprav === 1 ? ' SMS' : ' SMS') + ' na číslo · celkem ' + (zprav * n) + ' SMS. Háčky a čárky se odstraní.';
+    var oz = p.querySelector('input[name=oznamit]');
+    var em = oz.checked && !oz.disabled, sm = smsBox.checked && n > 0;
+    tlacitko.textContent = (serie ? 'Smazat termíny' : 'Smazat termín') +
+      (em && sm ? ' a poslat e-mail + SMS' : em ? ' a poslat e-mail' : sm ? ' a poslat SMS' : '');
+    if (sm) { p.dataset.potvrdit = 'Opravdu? Odejde ' + (em ? 'e-mail a ' : '') + 'SMS (' + n + ')'; }
+  }
+  smsText.addEventListener('input', function () { upraveno = true; smsPrepocet(); });
+  p.addEventListener('change', smsPrepocet);
+  smsPrepocet();
 });
 
 /* Náhled opakování: kolik termínů vznikne a kdy. Počítá stejně jako server

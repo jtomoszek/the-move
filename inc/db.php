@@ -136,6 +136,8 @@ function db(): PDO
         doplnit_sloupec($pdo, 'terminy', 'adresa', "TEXT NOT NULL DEFAULT ''");
         doplnit_sloupec($pdo, 'terminy', 'cena', "TEXT NOT NULL DEFAULT ''");
         doplnit_sloupec($pdo, 'terminy', 'poznamka_email', "TEXT NOT NULL DEFAULT ''");
+        // Opakované termíny založené najednou sdílejí identifikátor série.
+        doplnit_sloupec($pdo, 'terminy', 'serie', "TEXT NOT NULL DEFAULT ''");
         // 0 = pravidelní účastníci o tomto termínu ještě nedostali e-mail
         doplnit_sloupec($pdo, 'terminy', 'oznameno', 'INTEGER NOT NULL DEFAULT 1');
         doplnit_sloupec($pdo, 'rezervace', 'token', "TEXT NOT NULL DEFAULT ''");
@@ -295,6 +297,75 @@ function zapamatuj_poznamku(PDO $pdo, string $typ, string $poznamka): void
          ON CONFLICT(klic) DO UPDATE SET hodnota = :v"
     );
     $s->execute([':k' => 'poznamka_email_' . overeny_typ($typ), ':v' => $poznamka]);
+}
+
+/** Nejvýš kolik termínů vznikne jedním opakováním a jak daleko dopředu. */
+const OPAKOVANI_MAX_TERMINU = 60;
+const OPAKOVANI_MAX_DNU = 366;
+
+/** Volby opakování pro formulář v administraci. */
+function frekvence_opakovani(): array
+{
+    return [
+        ''             => 'Neopakovat',
+        'tyden'        => 'Každý týden',
+        '2tydny'       => 'Každé 2 týdny',
+        'mesic_den'    => 'Každý měsíc ve stejný den',
+        'mesic_poradi' => 'Každý měsíc ve stejný den v týdnu',
+    ];
+}
+
+/**
+ * Data opakovaného termínu od $od (včetně) do $do (včetně), YYYY-MM-DD.
+ *
+ * Měsíčně „ve stejný den" přeskočí měsíce, kde takový den není (31.).
+ * Měsíčně „ve stejný den v týdnu" drží pořadí dne (2. úterý); pátý výskyt
+ * (29.–31. den) se bere jako poslední takový den v měsíci.
+ * Bez opakování nebo s neplatným rozsahem vrací jen $od.
+ */
+function opakovana_data(string $od, string $frekvence, string $do): array
+{
+    $start = DateTimeImmutable::createFromFormat('!Y-m-d', $od);
+    $konec = DateTimeImmutable::createFromFormat('!Y-m-d', $do);
+    if (!$start) { return []; }
+    if (!isset(frekvence_opakovani()[$frekvence]) || $frekvence === '' || !$konec || $konec <= $start) {
+        return [$start->format('Y-m-d')];
+    }
+
+    $strop = $start->modify('+' . OPAKOVANI_MAX_DNU . ' days');
+    if ($konec > $strop) { $konec = $strop; }
+
+    $den = (int) $start->format('j');
+    $denTydne = (int) $start->format('N');
+    $poradi = (int) ceil($den / 7);
+    $posledni = $poradi === 5;   // 29.–31. den: „poslední takový den v měsíci"
+
+    $data = [];
+    for ($i = 0; count($data) < OPAKOVANI_MAX_TERMINU; $i++) {
+        if ($frekvence === 'tyden' || $frekvence === '2tydny') {
+            $d = $start->modify('+' . ($i * ($frekvence === 'tyden' ? 7 : 14)) . ' days');
+        } else {
+            $mesic = $start->modify('first day of this month')->modify("+{$i} months");
+            if ($mesic > $konec) { break; }
+            if ($frekvence === 'mesic_den') {
+                if ($den > (int) $mesic->format('t')) { continue; }
+                $d = $mesic->setDate((int) $mesic->format('Y'), (int) $mesic->format('n'), $den);
+            } else {
+                $kolikaty = ($denTydne - (int) $mesic->format('N') + 7) % 7 + 1;   // první takový den
+                if ($posledni) {
+                    while ($kolikaty + 7 <= (int) $mesic->format('t')) { $kolikaty += 7; }
+                } else {
+                    $kolikaty += ($poradi - 1) * 7;
+                    if ($kolikaty > (int) $mesic->format('t')) { continue; }
+                }
+                $d = $mesic->setDate((int) $mesic->format('Y'), (int) $mesic->format('n'), $kolikaty);
+            }
+        }
+        if ($d > $konec) { break; }
+        $data[] = $d->format('Y-m-d');
+    }
+
+    return $data;
 }
 
 /** Český název dne v týdnu pro datum YYYY-MM-DD. */

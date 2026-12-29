@@ -119,7 +119,7 @@ if ($akce === 'odhlasit' && $prihlasen) {
 }
 
 // Akce vyžadující přihlášení
-if ($prihlasen && in_array($akce, ['pridat', 'upravit', 'smazat', 'smazat_rezervaci', 'pridat_rezervaci', 'zmenit_heslo', 'zrusit_trvalou', 'odeslat_souhrny'], true)) {
+if ($prihlasen && in_array($akce, ['pridat', 'upravit', 'smazat', 'smazat_serii', 'smazat_rezervaci', 'pridat_rezervaci', 'zmenit_heslo', 'zrusit_trvalou', 'odeslat_souhrny'], true)) {
     csrf_over();
 
     if ($akce === 'odeslat_souhrny') {
@@ -148,14 +148,24 @@ if ($prihlasen && in_array($akce, ['pridat', 'upravit', 'smazat', 'smazat_rezerv
         } elseif ($akce === 'pridat') {
             // Nová skupinová lekce čeká na oznámení pravidelným účastníkům
             // (oznameno = 0); u workshopu a semináře se nic neoznamuje.
-            $s = $pdo->prepare('INSERT INTO terminy (datum, cas_od, cas_do, misto, adresa, typ, cena, kapacita, poznamka, poznamka_email, zverejnit, oznameno)
-                                VALUES (:d, :od, :do, :m, :a, :typ, :c, :k, :p, :pe, :z, :ozn)');
-            $s->execute([':d' => $datum, ':od' => $casOd, ':do' => $casDo, ':m' => $misto, ':a' => $adresa,
-                         ':typ' => $typ, ':c' => $cena, ':k' => $kapacita, ':p' => $poznamka,
-                         ':pe' => $poznamkaEmail, ':z' => $zverejnit,
-                         ':ozn' => $typ === 'lekce' ? 0 : 1]);
+            // Při opakování vznikne rovnou celá série termínů se stejnými údaji.
+            $frekvence = (string) ($_POST['opakovat'] ?? '');
+            $doKdy = (string) ($_POST['opakovat_do'] ?? '');
+            $data = opakovana_data($datum, $frekvence, $doKdy);
+            $serie = count($data) > 1 ? novy_token() : '';
+
+            $s = $pdo->prepare('INSERT INTO terminy (datum, cas_od, cas_do, misto, adresa, typ, cena, kapacita, poznamka, poznamka_email, zverejnit, oznameno, serie)
+                                VALUES (:d, :od, :do, :m, :a, :typ, :c, :k, :p, :pe, :z, :ozn, :se)');
+            $pdo->beginTransaction();
+            foreach ($data as $d) {
+                $s->execute([':d' => $d, ':od' => $casOd, ':do' => $casDo, ':m' => $misto, ':a' => $adresa,
+                             ':typ' => $typ, ':c' => $cena, ':k' => $kapacita, ':p' => $poznamka,
+                             ':pe' => $poznamkaEmail, ':z' => $zverejnit,
+                             ':ozn' => $typ === 'lekce' ? 0 : 1, ':se' => $serie]);
+            }
+            $pdo->commit();
             zapamatuj_poznamku($pdo, $typ, $poznamkaEmail);
-            presmeruj('?ok=pridano');
+            presmeruj(count($data) > 1 ? '?ok=pridano_serie&terminu=' . count($data) : '?ok=pridano');
         } else {
             $s = $pdo->prepare('UPDATE terminy SET datum=:d, cas_od=:od, cas_do=:do, misto=:m, adresa=:a,
                                 typ=:typ, cena=:c, kapacita=:k, poznamka=:p, poznamka_email=:pe, zverejnit=:z WHERE id=:id');
@@ -172,6 +182,20 @@ if ($prihlasen && in_array($akce, ['pridat', 'upravit', 'smazat', 'smazat_rezerv
         $s = $pdo->prepare('UPDATE trvale_prihlasky SET aktivni = 0 WHERE id = :id');
         $s->execute([':id' => (int) ($_POST['id'] ?? 0)]);
         presmeruj('?ok=trvala_zrusena#pravidelni');
+    }
+
+    // Termín a všechny pozdější ze stejné série (dřívější zůstanou).
+    if ($akce === 'smazat_serii') {
+        $t = $pdo->prepare('SELECT serie, datum FROM terminy WHERE id = :id');
+        $t->execute([':id' => (int) ($_POST['id'] ?? 0)]);
+        $od = $t->fetch();
+        $smazano = 0;
+        if ($od && $od['serie'] !== '') {
+            $d = $pdo->prepare('DELETE FROM terminy WHERE serie = :s AND datum >= :d');
+            $d->execute([':s' => $od['serie'], ':d' => $od['datum']]);
+            $smazano = $d->rowCount();
+        }
+        presmeruj('?ok=smazana_serie&terminu=' . $smazano);
     }
 
     if ($akce === 'smazat') {
@@ -267,6 +291,8 @@ $okZpravy = [
     'pridano' => 'Termín byl přidán.',
     'upraveno' => 'Termín byl upraven.',
     'smazano' => 'Termín byl smazán včetně rezervací.',
+    'pridano_serie' => 'Opakované termíny byly přidány.',
+    'smazana_serie' => 'Termíny ze série byly smazány včetně rezervací.',
     'rezervace_smazana' => 'Rezervace byla odstraněna.',
     'rezervace_pridana' => 'Rezervace byla přidána.',
     'trvala_zrusena' => 'Odběr novinek byl vypnut.',
@@ -274,6 +300,12 @@ $okZpravy = [
 ];
 if (isset($_GET['ok'], $okZpravy[$_GET['ok']])) {
     $zprava = $okZpravy[$_GET['ok']];
+}
+if (isset($_GET['terminu'])) {
+    $n = (int) $_GET['terminu'];
+    $zprava = ($_GET['ok'] ?? '') === 'smazana_serie'
+        ? 'Smazáno ' . $n . ' ' . ($n === 1 ? 'termín' : ($n < 5 ? 'termíny' : 'termínů')) . ' ze série včetně rezervací.'
+        : 'Přidáno ' . $n . ' ' . ($n < 5 ? 'termíny' : 'termínů') . '.';
 }
 if (isset($_GET['pocet'])) {
     $pocet = (int) $_GET['pocet'];
@@ -465,6 +497,19 @@ $csrf = csrf_token();
             Text se uloží jako vzor pro další akci stejného druhu.
           </span></div>
       </div>
+      <?php if (!$editTermin): ?>
+      <div class="grid opakovani">
+        <div class="pole" style="grid-column:span 2"><label>Opakovat</label>
+          <select name="opakovat">
+            <?php foreach (frekvence_opakovani() as $klic => $nazev): ?>
+              <option value="<?= e($klic) ?>"><?= e($nazev) ?></option>
+            <?php endforeach; ?>
+          </select></div>
+        <div class="pole" style="grid-column:span 2"><label>Opakovat do (včetně)</label>
+          <input type="date" name="opakovat_do"></div>
+        <p class="opakovani-nahled text-grey" style="grid-column:1/-1;margin:0;font-size:.8125rem" hidden></p>
+      </div>
+      <?php endif; ?>
       <div style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
         <label class="prepinac" style="margin:0">
           <input type="checkbox" name="zverejnit" <?= ($editTermin['zverejnit'] ?? 1) ? 'checked' : '' ?>>
@@ -547,6 +592,20 @@ $csrf = csrf_token();
       <?php if (!(int) $t['zverejnit']): ?><span class="badge badge--skryty">Skrytý</span><?php endif; ?>
       <div class="termin-akce">
         <a class="btn btn--ghost btn--mini" href="?edit=<?= (int) $t['id'] ?>">Upravit</a>
+        <?php if (($t['serie'] ?? '') !== '' && !$minuly):
+            $dalsi = $pdo->prepare('SELECT COUNT(*), COALESCE(SUM((SELECT COUNT(*) FROM rezervace r WHERE r.termin_id = x.id)), 0)
+                                    FROM terminy x WHERE x.serie = :s AND x.datum >= :d');
+            $dalsi->execute([':s' => $t['serie'], ':d' => $t['datum']]);
+            [$vSerii, $rezVSerii] = $dalsi->fetch(PDO::FETCH_NUM);
+            if ((int) $vSerii > 1): ?>
+          <form method="post" data-potvrdit="Smazat <?= (int) $vSerii ?> termínů?"
+                title="Smaže tento termín a ještě <?= (int) $vSerii - 1 ?> ze série<?= (int) $rezVSerii > 0 ? ' včetně ' . (int) $rezVSerii . ' rezervací' : '' ?>">
+            <input type="hidden" name="akce" value="smazat_serii">
+            <input type="hidden" name="csrf" value="<?= e($csrf) ?>">
+            <input type="hidden" name="id" value="<?= (int) $t['id'] ?>">
+            <button class="btn btn--ghost btn--mini" type="submit">Smazat i další v sérii (<?= (int) $vSerii - 1 ?>)</button>
+          </form>
+        <?php endif; endif; ?>
         <form method="post" data-potvrdit="Opravdu smazat?"
               title="Smaže termín<?= $obsazeno > 0 ? ' včetně ' . $obsazeno . ' rezervací' : '' ?>">
           <input type="hidden" name="akce" value="smazat">
@@ -625,6 +684,78 @@ document.querySelectorAll('form[data-potvrdit]').forEach(function (form) {
 
   btn.addEventListener('blur', function () { if (nabito) { setTimeout(reset, 200); } });
 });
+
+/* Náhled opakování: kolik termínů vznikne a kdy. Počítá stejně jako server
+   (opakovana_data v inc/db.php), rozhoduje ale vždy server. */
+(function () {
+  var f = document.querySelector('select[name=opakovat]');
+  if (!f) { return; }
+  var datum = document.querySelector('input[name=datum]');
+  var doKdy = document.querySelector('input[name=opakovat_do]');
+  var nahled = document.querySelector('.opakovani-nahled');
+  var dny = ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'];
+  var MAX = 60, MAXDNU = 366;
+
+  function d(s) { var c = s.split('-'); return new Date(+c[0], +c[1] - 1, +c[2]); }
+  function iso(x) { return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
+  function vMesici(r, m) { return new Date(r, m + 1, 0).getDate(); }
+
+  function data(od, fr, doK) {
+    var start = d(od), konec = d(doK), out = [];
+    var strop = new Date(start); strop.setDate(strop.getDate() + MAXDNU);
+    if (konec > strop) { konec = strop; }
+    var den = start.getDate(), dt = start.getDay(), poradi = Math.ceil(den / 7);
+    for (var i = 0; out.length < MAX; i++) {
+      var x;
+      if (fr === 'tyden' || fr === '2tydny') {
+        x = new Date(start); x.setDate(den + i * (fr === 'tyden' ? 7 : 14));
+      } else {
+        var r = start.getFullYear(), m = start.getMonth() + i, prvni = new Date(r, m, 1);
+        if (prvni > konec) { break; }
+        var pocet = vMesici(prvni.getFullYear(), prvni.getMonth());
+        if (fr === 'mesic_den') {
+          if (den > pocet) { continue; }
+          x = new Date(prvni.getFullYear(), prvni.getMonth(), den);
+        } else {
+          var k = (dt - prvni.getDay() + 7) % 7 + 1;
+          if (poradi === 5) { while (k + 7 <= pocet) { k += 7; } }
+          else { k += (poradi - 1) * 7; if (k > pocet) { continue; } }
+          x = new Date(prvni.getFullYear(), prvni.getMonth(), k);
+        }
+      }
+      if (x > konec) { break; }
+      out.push(x);
+    }
+    return out;
+  }
+
+  function popisky() {
+    if (!datum.value) { return; }
+    var s = d(datum.value), poradi = Math.ceil(s.getDate() / 7);
+    f.querySelector('[value=mesic_den]').textContent = 'Každý měsíc ' + s.getDate() + '. den';
+    f.querySelector('[value=mesic_poradi]').textContent = 'Každý měsíc ' +
+      (poradi === 5 ? 'poslední ' : poradi + '. ') + dny[s.getDay()];
+    f.querySelector('[value=tyden]').textContent = 'Každý týden (' + dny[s.getDay()] + ')';
+  }
+
+  function prepocet() {
+    popisky();
+    var aktivni = f.value !== '';
+    doKdy.required = aktivni;
+    nahled.hidden = !aktivni;
+    if (!aktivni) { return; }
+    if (!datum.value || !doKdy.value) { nahled.textContent = 'Vyplňte datum prvního termínu a do kdy opakovat.'; return; }
+    if (doKdy.value <= datum.value) { nahled.textContent = 'Datum „do" musí být po prvním termínu.'; return; }
+    var seznam = data(datum.value, f.value, doKdy.value);
+    var n = seznam.length;
+    nahled.textContent = 'Vytvoří se ' + n + ' ' + (n < 5 ? 'termíny' : 'termínů') + ': ' +
+      seznam.map(function (x) { return x.getDate() + '. ' + (x.getMonth() + 1) + '.'; }).join(', ') +
+      (n >= MAX ? ' (víc najednou nejde, zbytek přidejte později)' : '');
+  }
+
+  [f, datum, doKdy].forEach(function (el) { el.addEventListener('input', prepocet); el.addEventListener('change', prepocet); });
+  prepocet();
+})();
 
 /* Každý druh akce má vlastní vzor e-mailové poznámky. Při přepnutí druhu se
    nabídne ten jeho — ale jen pokud je pole prázdné nebo v něm stojí vzor

@@ -429,6 +429,7 @@ $csrf = csrf_token();
       <a class="btn btn--mini" href="index.php">Termíny</a>
       <a class="btn btn--ghost btn--mini" href="klienti.php">Klienti</a>
       <a class="btn btn--ghost btn--mini" href="novinky.php">Novinky</a>
+      <a class="btn btn--ghost btn--mini" href="texty.php">Texty webu</a>
       <a class="btn btn--ghost btn--mini" href="sms.php">SMS</a>
       <a class="btn btn--ghost btn--mini" href="uzivatele.php">Uživatelé</a>
       <a class="btn btn--ghost btn--mini" href="../index.html#terminy">Zobrazit web</a>

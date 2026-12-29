@@ -24,6 +24,12 @@ Options -Indexes
   # www.themove.cz -> themove.cz
   RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
   RewriteRule ^(.*)$ https://%1/$1 [R=301,L]
+
+  # Stránky webu jdou přes stranka.php, která do nich doplní texty
+  # upravené v administraci (Texty webu). Bez úprav pošle soubor beze změny.
+  RewriteRule ^$ stranka.php?s=index.html [L,QSA]
+  RewriteCond %{REQUEST_FILENAME} -f
+  RewriteRule ^([a-z0-9-]+\.html)$ stranka.php?s=$1 [L,QSA]
 </IfModule>
 
 # ---------- Zamezit přístupu k citlivým souborům ----------

@@ -110,8 +110,8 @@ $kredit = $zapnuto ? sms_kredit($pdo) : null;
 
   <div class="card">
     <h2>K čemu se SMS používají</h2>
-    <p class="text-grey">Při mazání termínu s přihlášenými (Termíny → Smazat…) jde zaškrtnout
-      <strong>„Poslat i SMS“</strong>. Odejde všem přihlášeným, kteří mají v rezervaci nebo
+    <p class="text-grey">Při mazání termínu s přihlášenými (Termíny → Smazat…) jde vybrat
+      <strong>SMS</strong> nebo <strong>E-mail + SMS</strong>. SMS odejde všem přihlášeným, kteří mají v rezervaci nebo
       v kartotéce telefon. Text je bez háčků a čárek: tak se vejde 160 znaků do jedné SMS.</p>
   </div>
   <?php endif; ?>

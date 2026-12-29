@@ -1,0 +1,78 @@
+/* THE MOVE :: vzhled editoru textů na stránce (jen v režimu ?upravit=1). */
+
+/* Všechno hned vidět: bez animací odkrývání, otázky rozbalené. */
+html[data-upravy] .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
+html[data-upravy] .mask-line > span { transform: none !important; transition: none !important; }
+html[data-upravy] .faq-answer { max-height: none !important; }
+html[data-upravy] body { padding-bottom: 6rem; }
+
+[data-tx] {
+  outline: 1px dashed rgba(242, 175, 14, .7);
+  outline-offset: 4px;
+  border-radius: 2px;
+  cursor: text;
+}
+[data-tx-typ="text"] { cursor: pointer; }
+[data-tx]:hover { outline: 1px solid #F2AF0E; }
+[data-tx]:focus { outline: 2px solid #F2AF0E; background: rgba(242, 175, 14, .08); }
+[data-tx][data-tx-upraveno] { outline-style: solid; }
+[data-tx].tx-zmeneno { outline: 2px dashed #e0533d !important; }
+
+.tx-lista {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10000;
+  background: #111; color: #fff;
+  font: 13px/1.4 "Roboto Mono", ui-monospace, monospace;
+  padding: .75rem 1rem;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, .25);
+}
+.tx-lista-in { display: flex; gap: .5rem 1rem; align-items: center; flex-wrap: wrap; max-width: 1400px; margin: 0 auto; }
+.tx-nazev { font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
+.tx-napoveda { color: #999; flex: 1 1 18rem; }
+.tx-stav { color: #F2AF0E; }
+.tx-chyba { color: #ff8a7a !important; }
+.tx-tlacitka { display: flex; gap: .5rem; flex-wrap: wrap; }
+
+.tx-btn {
+  appearance: none; display: inline-block;
+  border: 1px solid #555; background: transparent; color: #fff;
+  border-radius: 999px; padding: .55rem 1rem;
+  font: 12px/1 "Roboto Mono", ui-monospace, monospace;
+  text-transform: uppercase; letter-spacing: .05em;
+  text-decoration: none; cursor: pointer;
+}
+.tx-btn:hover { border-color: #fff; }
+.tx-btn--hlavni { background: #F2AF0E; border-color: #F2AF0E; color: #111; }
+.tx-btn:disabled { opacity: .4; cursor: default; }
+
+.tx-mini {
+  position: absolute; z-index: 10001;
+  border: 0; border-radius: 999px; background: #111; color: #fff;
+  font: 11px/1 "Roboto Mono", ui-monospace, monospace;
+  padding: .5rem .8rem; cursor: pointer;
+}
+
+.tx-okno, .tx-seo-okno {
+  background: #111; color: #fff; border-radius: 14px; padding: 1rem;
+  font: 13px/1.4 "Roboto Mono", ui-monospace, monospace;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .35);
+}
+.tx-okno { position: absolute; z-index: 10002; width: min(28rem, calc(100vw - 1rem)); }
+.tx-okno input, .tx-seo-okno input, .tx-seo-okno textarea {
+  display: block; width: 100%; box-sizing: border-box;
+  margin: .35rem 0 .9rem; padding: .65rem .75rem;
+  border: 0; border-radius: 8px; background: #fff; color: #111;
+  font: 15px/1.4 system-ui, sans-serif; resize: vertical;
+}
+.tx-okno-akce { display: flex; gap: .5rem; flex-wrap: wrap; }
+.tx-popisek { display: block; color: #ccc; font-size: 12px; }
+.tx-popisek span { color: #888; }
+.tx-mensi { color: #aaa; font-size: 12px; margin: 0 0 1rem; }
+
+.tx-seo {
+  position: fixed; inset: 0; z-index: 10003;
+  background: rgba(0, 0, 0, .55);
+  display: flex; align-items: center; justify-content: center; padding: 1rem;
+}
+.tx-seo[hidden], .tx-okno[hidden], .tx-mini[hidden] { display: none; }
+.tx-seo-okno { width: min(36rem, 100%); }
+.tx-seo-okno h2 { font: 500 18px/1.2 "General Sans", system-ui, sans-serif; text-transform: uppercase; margin: 0 0 .5rem; color: #fff; }

@@ -140,6 +140,27 @@ function db(): PDO
             PRIMARY KEY (novinka_id, klient_id)
         )");
 
+        // Úpravy textů webu z administrace (viz inc/texty.php).
+        $pdo->exec("CREATE TABLE IF NOT EXISTS texty (
+            stranka     TEXT NOT NULL,
+            klic        TEXT NOT NULL,
+            html        TEXT NOT NULL,
+            puvodni     TEXT NOT NULL DEFAULT '',
+            upraveno    TEXT NOT NULL DEFAULT (datetime('now')),
+            uzivatel_id INTEGER,
+            PRIMARY KEY (stranka, klic)
+        )");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS texty_historie (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            stranka     TEXT NOT NULL,
+            klic        TEXT NOT NULL,
+            pred        TEXT,
+            po          TEXT,
+            puvodni     TEXT NOT NULL DEFAULT '',
+            ulozeno     TEXT NOT NULL DEFAULT (datetime('now')),
+            uzivatel_id INTEGER
+        )");
+
         // Trvalá přihláška: člověk chodí na pravidelné skupinové lekce a každou
         // nově vypsanou mu systém přidá sám.
         $pdo->exec("CREATE TABLE IF NOT EXISTS trvale_prihlasky (

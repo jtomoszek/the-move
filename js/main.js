@@ -41,10 +41,13 @@
      odkrytí najíždí zespodu z rozostření do ostrosti, se zpožděním
      rostoucím zleva doprava, jako by se nadpis četl. */
   var ltrHeadings = [];
-  document.querySelectorAll(".mask-line").forEach(function (line) {
-    var h = line.parentElement;
-    if (ltrHeadings.indexOf(h) === -1) { ltrHeadings.push(h); }
-  });
+  // V režimu úprav textů (admin) nadpisy nerozdělovat, upravují se celé.
+  if (!document.documentElement.hasAttribute("data-upravy")) {
+    document.querySelectorAll(".mask-line").forEach(function (line) {
+      var h = line.parentElement;
+      if (ltrHeadings.indexOf(h) === -1) { ltrHeadings.push(h); }
+    });
+  }
 
   ltrHeadings.forEach(function (heading) {
     var poradi = 0;

@@ -88,6 +88,7 @@ $nadpisStranky = $nadpisStranky ?? 'Administrace';
       <a class="btn btn--mini<?= $aktivniZalozka === 'terminy' ? '' : ' btn--ghost' ?>" href="index.php">Termíny</a>
       <a class="btn btn--mini<?= $aktivniZalozka === 'klienti' ? '' : ' btn--ghost' ?>" href="klienti.php">Klienti</a>
       <a class="btn btn--mini<?= $aktivniZalozka === 'novinky' ? '' : ' btn--ghost' ?>" href="novinky.php">Novinky</a>
+      <a class="btn btn--mini<?= $aktivniZalozka === 'texty' ? '' : ' btn--ghost' ?>" href="texty.php">Texty webu</a>
       <a class="btn btn--mini<?= $aktivniZalozka === 'sms' ? '' : ' btn--ghost' ?>" href="sms.php">SMS</a>
       <a class="btn btn--mini<?= $aktivniZalozka === 'uzivatele' ? '' : ' btn--ghost' ?>" href="uzivatele.php">Uživatelé</a>
       <a class="btn btn--ghost btn--mini" href="../index.html#terminy">Zobrazit web</a>
